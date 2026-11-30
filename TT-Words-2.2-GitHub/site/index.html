@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ef">
+  <title>TT Words</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="license" href="sources.html">
+  <script defer src="dictionary.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead"><h1>tt<span>words</span><span class="dot">.</span></h1></header>
+    <div class="layout">
+      <section class="settings" aria-label="Налаштування">
+        <fieldset>
+          <legend>Складність</legend>
+          <div class="options difficulty">
+            <label><input type="radio" name="difficulty" value="easy" checked><span>Легка</span></label>
+            <label><input type="radio" name="difficulty" value="medium"><span>Середня</span></label>
+            <label><input type="radio" name="difficulty" value="hard"><span>Важка</span></label>
+            <label><input type="radio" name="difficulty" value="expert"><span>Експерт</span></label>
+            <label><input type="radio" name="difficulty" value="mixed"><span>Будь-яка</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="topic-settings">
+          <legend>Тема</legend>
+          <div class="options topic-options">
+            <label><input type="radio" name="topic-mode" value="all" checked><span>Усі</span></label>
+            <label><input type="radio" name="topic-mode" value="random"><span>Рандом</span></label>
+            <label><input type="radio" name="topic-mode" value="custom"><span>Своя</span></label>
+          </div>
+          <div id="custom-topic" hidden>
+            <label class="sr-only" for="topic">Власна тема</label>
+            <input type="text" id="topic" list="topic-suggestions" maxlength="80" placeholder="Наприклад, тварини" autocomplete="off">
+            <datalist id="topic-suggestions"></datalist>
+          </div>
+        </fieldset>
+        <div class="filter-row">
+          <label for="length">Довжина слова</label>
+          <select id="length"><option value="0">2–5</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select>
+        </div>
+        <label class="check"><input id="hints-only" type="checkbox"> Лише з підказками</label>
+        <p id="pool" class="status" aria-live="polite" hidden></p>
+        <button class="generate" id="generate" type="button">Згенерувати <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3c4 0 6 10 10 10h3m-4-4 4 4-4 4M4 17h3c1.4 0 2.6-1.2 3.6-3M14 10c1-1.8 2-3 3-3h3m-4-4 4 4-4 4"/></svg></button>
+      </section>
+      <section class="game" aria-label="Слова">
+        <div class="round"><h2 id="round-title" aria-live="polite">Слова</h2><span id="round-topic"></span></div>
+        <ol class="words" id="words">
+          <li class="word placeholder" aria-hidden="true"><span class="number">01</span><span>—</span></li>
+          <li class="word placeholder" aria-hidden="true"><span class="number">02</span><span>—</span></li>
+          <li class="word placeholder" aria-hidden="true"><span class="number">03</span><span>—</span></li>
+          <li class="word placeholder" aria-hidden="true"><span class="number">04</span><span>—</span></li>
+          <li class="word placeholder" aria-hidden="true"><span class="number">05</span><span>—</span></li>
+        </ol>
+      </section>
+    </div>
+    <footer><a href="https://t.me/PROSTOANONIM" target="_blank" rel="noopener noreferrer">@PROSTOANONIM</a></footer>
+    <noscript>Увімкни JavaScript, щоб грати.</noscript>
+  </main>
+</body>
+</html>
