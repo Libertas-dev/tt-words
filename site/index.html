@@ -44,12 +44,13 @@ button,input,select{font:inherit;color:inherit}button,select,label:has(input){cu
           </div>
           <div id="custom-topic" hidden>
             <label class="sr-only" for="topic">Власна тема</label>
-            <input type="text" id="topic" maxlength="80" placeholder="Наприклад, тварини" autocomplete="off">
+            <input type="text" id="topic" maxlength="80" placeholder="Наприклад, тварини" title="Тема надсилається зовнішньому AI-сервісу. Не вводь особисті дані." autocomplete="off" aria-describedby="topic-privacy">
+            <small id="topic-privacy" style="display:block;margin-top:6px;color:#666">Не вводь особисті дані: тема передається ШІ.</small>
           </div>
         </fieldset>
         <div class="filter-row">
           <label for="length">Довжина слова</label>
-          <select id="length"><option value="0">2–6</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select>
+          <select id="length"><option value="0" selected>2–6</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select>
         </div>
         <p id="pool" class="status" role="status" aria-live="polite" hidden></p>
         <button class="generate" id="generate" type="button"><span id="generate-label">Згенерувати</span> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3c4 0 6 10 10 10h3m-4-4 4 4-4 4M4 17h3c1.4 0 2.6-1.2 3.6-3M14 10c1-1.8 2-3 3-3h3m-4-4 4 4-4 4"/></svg></button>
@@ -70,16 +71,16 @@ button,input,select{font:inherit;color:inherit}button,select,label:has(input){cu
   </main>
 <script>
 'use strict';
-const AI_URL='https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
+const AI_URL='https://ai-gateway.kilo.ai/api/v1/chat/completions';
 const WIKI_URL='https://uk.wiktionary.org/w/api.php';
-const MODEL='gpt-oss-20b';
+const MODEL='kilo-auto/free';
 const levels={easy:'поширені, прості слова',medium:'менш очевидні слова',hard:'рідковживані, але зрозумілі слова',expert:'спеціальні терміни, архаїзми, діалектизми',mixed:'різні рівні складності',unusual:'цікаві, маловідомі, незвичні слова, предмети, терміни, архаїзми, діалектизми'};
 const normalizeWord=v=>typeof v==='string'?v.trim().normalize('NFC').toLocaleLowerCase('uk').replace(/[’ʼ‘]/g,"'"):'';
 const validWord=(w,s)=>/^[а-щьюяєіїґ]+(?:'[а-щьюяєіїґ]+)*$/u.test(w)&&w.length>=2&&w.length<=6&&(!s.length||w.length===s.length);
 function parseBatch(choice,s,excluded=[]){
   const raw=choice?.message?.content;
   if(typeof raw!=='string'||choice?.message?.refusal)throw Error('Не вдалося отримати слова.');
-  if(choice.finish_reason&&choice.finish_reason!=='stop')throw Error('Відповідь неповна. Спробуй ще раз.');
+  if(choice.finish_reason&&choice.finish_reason!=='stop'&&choice.finish_reason!=='length')throw Error('Відповідь неповна. Спробуй ще раз.');
   const start=raw.indexOf('{'),end=raw.lastIndexOf('}');
   let data;try{if(start<0||end<start)throw Error();data=JSON.parse(raw.slice(start,end+1));}catch{throw Error('Не вдалося прочитати відповідь.');}
   if(!Array.isArray(data.words))throw Error('Не вдалося отримати слова.');
@@ -103,7 +104,7 @@ async function wikiRequest(params){const result=await jsonFetch(WIKI_URL+'?'+new
 async function searchTopic(s){if(s.mode!=='custom')return [];try{const data=await wikiRequest({action:'query',list:'search',srsearch:s.topic,srlimit:'30',srnamespace:'0'});return [...new Set((data.query?.search||[]).map(x=>normalizeWord(x.title)).filter(w=>validWord(w,s)))].slice(0,20);}catch{return [];}}
 async function verifyWords(words){if(!words.length)return [];const titles=[...new Set(words.flatMap(({word})=>word.includes("'")?[word,word.replace(/'/g,'’'),word.replace(/'/g,'ʼ')]:[word]))];const verified=new Set();for(let i=0;i<titles.length;i+=40){const data=await wikiRequest({action:'query',prop:'revisions',rvprop:'content',rvslots:'main',titles:titles.slice(i,i+40).join('|')});if(!Array.isArray(data.query?.pages))throw Error('Вікісловник тимчасово недоступний.');for(const p of data.query.pages){const content=p.revisions?.[0]?.slots?.main?.content;if(!p.missing&&hasUkrainianEntry(content))verified.add(normalizeWord(p.title));}}return words.filter(x=>verified.has(x.word));}
 const $=id=>document.getElementById(id);
-let round=0,lastTopic='',recent=[],busy=false,blockedUntil=0;
+let round=0,lastTopic='',recent=[],busy=false;
 const pools=new Map();
 function settings(){return {difficulty:document.querySelector('input[name="difficulty"]:checked').value,mode:document.querySelector('input[name="topic-mode"]:checked').value,topic:$('topic').value.trim(),length:Number($('length').value)};}
 function keyFor(s){return JSON.stringify([s.difficulty,s.mode,s.mode==='custom'?s.topic.toLocaleLowerCase('uk'):'',s.length]);}
@@ -111,9 +112,30 @@ function status(message=''){$('pool').textContent=message;$('pool').hidden=!mess
 function update(){const s=settings();$('custom-topic').hidden=s.mode!=='custom';$('generate').disabled=busy||(s.mode==='custom'&&!s.topic);}
 function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text)x.textContent=text;return x;}
 function render(result){round++;lastTopic=result.topic||lastTopic;recent=[...recent,...result.words.map(x=>x.word)].slice(-100);$('round-title').textContent=`Раунд ${round}`;$('round-topic').textContent=result.topic;$('words').replaceChildren();result.words.forEach((entry,i)=>{const li=el('li','word'),top=el('div','word-top'),num=el('span','number',String(i+1).padStart(2,'0')),word=el('span','word-name',entry.word),btn=el('button','hint-button','Підказка'),hint=el('div','hint',entry.hint);hint.hidden=true;hint.id=`hint-${round}-${i}`;btn.type='button';btn.setAttribute('aria-controls',hint.id);btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label',`Підказка до слова ${entry.word}`);btn.addEventListener('click',()=>{hint.hidden=!hint.hidden;btn.textContent=hint.hidden?'Підказка':'Сховати';btn.setAttribute('aria-expanded',String(!hint.hidden));});top.append(num,word,btn);li.append(top,hint);$('words').append(li);});}
-let times=[];
-function reserveRequest(){const now=Date.now();let stored=[];try{stored=JSON.parse(sessionStorage.getItem('tt4-requests')||'[]');}catch{}times=[...new Set([...times,...(Array.isArray(stored)?stored:[])])].filter(t=>Number.isFinite(t)&&t<=now&&now-t<60000).sort((a,b)=>a-b);const until=Math.max(blockedUntil,times.length>=2?times[0]+60000:0);if(until>now)throw Error(`Забагато запитів. Спробуй через ${Math.ceil((until-now)/1000)} с.`);times.push(now);try{sessionStorage.setItem('tt4-requests',JSON.stringify(times));}catch{}}
-async function request(s,exclude,previous){const titles=await searchTopic(s);reserveRequest();let data;try{data=await jsonFetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:MODEL,messages:makePrompt(s,exclude,previous,titles),temperature:0.8,max_tokens:4096,reasoning_effort:'low',response_format:{type:'json_object'}})},90000);}catch(e){if(e.http===429){const seconds=Number(e.retryAfter);const date=Date.parse(e.retryAfter||'');blockedUntil=Date.now()+Math.max(60,Number.isFinite(seconds)?seconds:0,Number.isFinite(date)?(date-Date.now())/1000:0)*1000;throw Error('Забагато запитів. Спробуй за хвилину.');}if(e.http===401||e.http===403)throw Error('Анонімний доступ до генерації недоступний.');throw Error('Не вдалося підключитися до генерації. Спробуй пізніше.');}return parseBatch(data.choices?.[0],s,exclude);}
+let cooldownUntil=0;
+function retryDelay(raw,now=Date.now()){
+ const value=String(raw??'').trim();
+ const delay=/^\d+(?:\.\d+)?$/.test(value)?Number(value)*1000:Date.parse(value)-now;
+ return Number.isFinite(delay)&&delay>0?delay:60000;
+}
+function reserveRequest(){const now=Date.now(),key='tt50-kilo-requests';let times=[];try{times=JSON.parse(sessionStorage.getItem(key)||'[]');}catch{}if(!Array.isArray(times))times=[];times=times.filter(t=>Number.isFinite(t)&&t<=now&&now-t<3600000);if(times.length>=200)return false;times.push(now);try{sessionStorage.setItem(key,JSON.stringify(times));}catch{}return true;}
+async function request(s,exclude,previous){
+ if(cooldownUntil>Date.now()||!reserveRequest())throw Error('Ліміт запитів. Спробуй пізніше.');
+ const titles=await searchTopic(s);
+ try{
+  const data=await jsonFetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:MODEL,messages:makePrompt(s,exclude,previous,titles),max_tokens:4096,stream:false})},45000);
+  const batch=parseBatch(data.choices?.[0],s,exclude);
+  if(batch.words.length<5)throw Error('Замало слів. Зміни тему або довжину.');
+  return batch;
+ }catch(e){
+  if(e.http===429){cooldownUntil=Date.now()+retryDelay(e.retryAfter);throw Error('Ліміт безкоштовного API. Спробуй пізніше.');}
+  if([401,402,403].includes(e.http))throw Error('Безкоштовний доступ до API зараз недоступний.');
+  if(e.name==='AbortError')throw Error('ШІ не відповів вчасно. Спробуй ще раз.');
+  if(e instanceof TypeError)throw Error('Не вдалося з’єднатися з API. Перевір інтернет або доступність сервісу.');
+  if(e.http)throw Error('API тимчасово недоступний (HTTP '+e.http+').');
+  throw e;
+ }
+}
 function storePool(key,pool){pools.delete(key);pools.set(key,pool);while(pools.size>20)pools.delete(pools.keys().next().value);}
 async function generate(){if(busy)return;const s=settings();if(s.mode==='custom'&&!s.topic)return;const key=keyFor(s);busy=true;status();update();$('generate').setAttribute('aria-busy','true');$('generate-label').textContent='Шукаємо слова…';try{
  let pool=pools.get(key)||{topic:'',words:[]};pool.words=pool.words.filter(x=>!recent.includes(x.word));
