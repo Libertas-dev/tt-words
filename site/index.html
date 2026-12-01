@@ -84,14 +84,29 @@ function parseBatch(data,s,excluded=[],topic=''){
 }
 const themes=['Природа','Техніка','Космос','Історія','Їжа','Музика','Мистецтво','Спорт','Медицина','Мореплавство','Побут','Ремесла','Міфологія','Наука','Подорожі','Рослини','Тварини','Географія','Одяг','Архітектура'];
 function hasUkrainianEntry(wikitext){
- const uk=/^(?:\{\{\s*(?:-?uk-?|українська|мова\s*\|\s*uk)\s*\}\}|українська)$/iu;
- let active=false,depth=0;
- for(const line of String(wikitext||'').split(/\r?\n/)){const h=line.match(/^\s*(={1,6})\s*(.*?)\s*\1\s*$/u);if(h){if(uk.test(h[2])){active=true;depth=h[1].length;}else if(active&&h[1].length<=depth)active=false;continue;}if(uk.test(line.trim())){active=true;depth=2;continue;}if(active&&/^#(?![#*:])\s*\S/u.test(line)&&!/^#\s*\{\{\s*(?:форма|словоформа|form of|відмінок|plural of)/iu.test(line))return true;}
+ const uk=/^(?:\{\{\s*(?:=uk=|-?uk-?|українська|мова\s*\|\s*uk)\s*\}\}|українська|ukrainian)$/iu;
+ let active=false,depth=2;
+ for(const raw of String(wikitext||'').split(/\r?\n/)){
+  const line=raw.trim();
+  if(uk.test(line)){active=true;depth=2;continue;}
+  if(/^\{\{\s*=[a-z-]+=\s*\}\}$/i.test(line)||/^\{\{\s*-[a-z-]+-\s*\}\}$/i.test(line)){active=false;continue;}
+  const h=line.match(/^(={1,6})\s*(.*?)\s*\1$/u);
+  if(h){if(uk.test(h[2])){active=true;depth=h[1].length;}else if(active&&h[1].length<=depth)active=false;continue;}
+  if(active&&/^#(?![#*:])\s*\S/u.test(line)&&!/^#\s*\{\{\s*(?:форма|словоформа|form of|відмінок|plural of|inflection of|uk-inflection of|alternative form of)/iu.test(line))return true;
+ }
  return false;
 }
 async function jsonFetch(url,options={},timeout=45000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeout);try{const r=await fetch(url,{...options,signal:controller.signal,credentials:'omit'});if(!r.ok){const err=Error('HTTP '+r.status);err.http=r.status;err.retryAfter=r.headers.get('Retry-After');throw err;}return await r.json();}finally{clearTimeout(timer);}}
-async function wikiRequest(params){const result=await jsonFetch(WIKI_URL+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',...params}),{},22000);if(result.error)throw Error('Вікісловник тимчасово недоступний.');return result;}
-async function verifyWords(words){if(!words.length)return [];const titles=[...new Set(words.flatMap(({word})=>word.includes("'")?[word,word.replace(/'/g,'’'),word.replace(/'/g,'ʼ')]:[word]))];const verified=new Set();for(let i=0;i<titles.length;i+=40){const data=await wikiRequest({action:'query',prop:'revisions',rvprop:'content',rvslots:'main',titles:titles.slice(i,i+40).join('|')});if(!Array.isArray(data.query?.pages))throw Error('Вікісловник тимчасово недоступний.');for(const p of data.query.pages){const content=p.revisions?.[0]?.slots?.main?.content;if(!p.missing&&hasUkrainianEntry(content))verified.add(normalizeWord(p.title));}}return words.filter(x=>verified.has(x.word));}
+async function wikiRequest(params,url=WIKI_URL){const result=await jsonFetch(url+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',...params}),{},22000);if(result.error)throw Error('Вікісловник тимчасово недоступний.');return result;}
+async function verifyWords(words){
+ const verified=new Set();let success=false;
+ for(const url of [WIKI_URL,'https://en.wiktionary.org/w/api.php']){
+  const pending=words.filter(x=>!verified.has(x.word));if(!pending.length|| (url!==WIKI_URL&&verified.size>=5))break;
+  const titles=[...new Set(pending.flatMap(({word})=>word.includes("'")?[word,word.replace(/'/g,'’'),word.replace(/'/g,'ʼ')]:[word]))];
+  try{for(let i=0;i<titles.length;i+=40){const data=await wikiRequest({action:'query',prop:'revisions',rvprop:'content',rvslots:'main',titles:titles.slice(i,i+40).join('|')},url);if(!Array.isArray(data.query?.pages))throw Error('Dictionary unavailable');success=true;for(const p of data.query.pages){const content=p.revisions?.[0]?.slots?.main?.content;if(!p.missing&&hasUkrainianEntry(content))verified.add(normalizeWord(p.title));}}}catch(e){console.warn('Dictionary:',e);}
+ }
+ if(!success&&words.length)throw Error('Вікісловник недоступний.');return words.filter(x=>verified.has(x.word));
+}
 const $=id=>document.getElementById(id);
 let round=0,lastTopic='',recent=[],busy=false;
 const pools=new Map();
@@ -129,7 +144,7 @@ async function request(s,exclude,previous){
 function storePool(key,pool){pools.delete(key);pools.set(key,pool);while(pools.size>20)pools.delete(pools.keys().next().value);}
 async function generate(){if(busy)return;const s=settings();if(s.mode==='custom'&&!s.topic)return;const key=keyFor(s);busy=true;status();update();$('generate').setAttribute('aria-busy','true');$('generate-label').textContent='Шукаємо слова…';try{
  let pool=pools.get(key)||{topic:'',words:[]};pool.words=pool.words.filter(x=>!recent.includes(x.word));
- if(pool.words.length<5){const effective=s.mode==='random'&&pool.words.length?{...s,mode:'custom',topic:pool.topic}:s;const exclude=[...recent,...pool.words.map(x=>x.word)];const result=await request(effective,exclude,lastTopic);$('generate-label').textContent='Перевіряємо…';let verified;try{verified=await verifyWords(result.words);}catch{throw Error('Не вдалося перевірити слова. Спробуй пізніше.');}pool={topic:result.topic,words:[...pool.words,...verified]};storePool(key,pool);}
+ const rejected=[];for(let attempt=0;attempt<2&&pool.words.length<5;attempt++){const effective=s.mode==='random'&&pool.words.length?{...s,mode:'custom',topic:pool.topic}:s;const exclude=[...recent,...pool.words.map(x=>x.word),...rejected];const result=await request(effective,exclude,lastTopic);$('generate-label').textContent='Перевіряємо…';let verified;try{verified=await verifyWords(result.words);}catch{throw Error('Не вдалося перевірити слова. Спробуй пізніше.');}rejected.push(...result.words.filter(x=>!verified.some(v=>v.word===x.word)).map(x=>x.word));pool={topic:result.topic,words:[...pool.words,...verified]};storePool(key,pool);}
  if(keyFor(settings())!==key)return;
  if(pool.words.length<5)throw Error('Замало підтверджених слів. Спробуй ще раз або зміни тему.');
  const words=pool.words.splice(0,5);storePool(key,pool);render({topic:pool.topic,words});
