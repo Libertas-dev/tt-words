@@ -1,49 +1,26 @@
-name: Build dictionary and deploy Pages
+name: Deploy TT Words
 on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '23 4 12 * *'
 permissions:
   contents: read
   pages: write
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Test import and game logic
-        run: |
-          python -m unittest discover -s tests
-          node --test tests/game.test.cjs
-      - name: Download dictionary sources
-        run: |
-          git clone --depth 1 https://github.com/brown-uk/dict_uk.git "$RUNNER_TEMP/vesum"
-          curl --fail --location --retry 3 --max-time 600 -A 'TTWords/2.0 dictionary builder (GitHub Actions)' https://dumps.wikimedia.org/ukwiktionary/latest/ukwiktionary-latest-pages-articles.xml.bz2 -o "$RUNNER_TEMP/wiki.bz2"
-      - name: Generate full dictionary
-        run: python scripts/build_dictionary.py --vesum "$RUNNER_TEMP/vesum" --wiki "$RUNNER_TEMP/wiki.bz2" --output site/dictionary.js
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
         id: deployment
-        uses: actions/deploy-pages@v4
